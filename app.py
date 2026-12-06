@@ -1,7 +1,13 @@
 
+import time
 import streamlit as st
 
 from assistente.services.ai_service import send_message
+
+from assistente.database.db_service import (
+    initialize_db,
+    save_interaction
+)
 
 
 # --------------------------------------------------
@@ -14,6 +20,10 @@ st.set_page_config(
     layout="wide",
     initial_sidebar_state="expanded"
 )
+
+
+# Inicializa o banco de dados
+initialize_db()
 
 
 # --------------------------------------------------
@@ -115,7 +125,12 @@ def new_conversation():
     st.session_state.welcome = True
 
 
+# --------------------------------------------------
+# PROCESSAMENTO DAS MENSAGENS
+# --------------------------------------------------
+
 def process_message(message):
+
     if not message or not message.strip():
         return
 
@@ -134,13 +149,47 @@ def process_message(message):
         for item in st.session_state.messages[:-1]
     ]
 
-    with st.spinner("Estou preparando sua resposta..."):
-        answer = send_message(message, history)
+    start_time = time.perf_counter()
 
+    try:
+
+        with st.spinner("Estou preparando sua resposta..."):
+
+            answer = send_message(message, history)
+
+        response_time = time.perf_counter() - start_time
+
+        status = "respondido"
+
+    except Exception:
+
+        response_time = time.perf_counter() - start_time
+
+        answer = (
+            "Desculpe, ocorreu um problema ao processar "
+            "sua mensagem. Tente novamente."
+        )
+
+        status = "erro"
+
+    # Salva a resposta no histórico da conversa
     st.session_state.messages.append({
         "role": "assistant",
         "content": answer
     })
+
+    # Registra os indicadores no banco
+    try:
+
+        save_interaction(
+            message=message,
+            response_time=response_time,
+            status=status
+        )
+
+    except Exception as error:
+
+        print(f"Erro ao registrar interação: {error}")
 
 
 # --------------------------------------------------
@@ -159,6 +208,7 @@ with st.sidebar:
         "＋ Nova conversa",
         use_container_width=True
     ):
+
         new_conversation()
         st.rerun()
 
@@ -239,20 +289,24 @@ if st.session_state.welcome:
             "📱  Como utilizar meu celular?",
             use_container_width=True
         ):
+
             process_message(
                 "Quero aprender a utilizar melhor meu celular. "
                 "Pode me ajudar?"
             )
+
             st.rerun()
 
         if st.button(
             "🏛️  Como acessar o Gov.br?",
             use_container_width=True
         ):
+
             process_message(
                 "Quero aprender a utilizar o Gov.br. "
                 "Pode me orientar?"
             )
+
             st.rerun()
 
     with col2:
@@ -261,19 +315,23 @@ if st.session_state.welcome:
             "🛡️  Como identificar um golpe?",
             use_container_width=True
         ):
+
             process_message(
                 "Quero aprender a identificar golpes digitais."
             )
+
             st.rerun()
 
         if st.button(
             "💻  Preciso de ajuda com tecnologia",
             use_container_width=True
         ):
+
             process_message(
                 "Estou com uma dificuldade relacionada "
                 "à tecnologia e preciso de ajuda."
             )
+
             st.rerun()
 
 
@@ -283,7 +341,11 @@ if st.session_state.welcome:
 
 for message in st.session_state.messages:
 
-    avatar = "👤" if message["role"] == "user" else "💙"
+    avatar = (
+        "👤"
+        if message["role"] == "user"
+        else "💙"
+    )
 
     with st.chat_message(
         message["role"],
