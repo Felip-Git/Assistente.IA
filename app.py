@@ -2,7 +2,14 @@
 import time
 import streamlit as st
 
-from assistente.services.ai_service import send_message
+from assistente.services.ai_service import (
+    send_message,
+    check_security
+)
+
+from assistente.services.task_service import (
+    process_user_request
+)
 
 from assistente.database.db_service import (
     initialize_db,
@@ -21,8 +28,6 @@ st.set_page_config(
     initial_sidebar_state="expanded"
 )
 
-
-# Inicializa o banco de dados
 initialize_db()
 
 
@@ -155,30 +160,62 @@ def process_message(message):
 
         with st.spinner("Estou preparando sua resposta..."):
 
-            answer = send_message(message, history)
+            # 1. Verificação de segurança
+            security_response = check_security(message)
+
+            if security_response:
+
+                answer = security_response
+
+            else:
+
+                # 2. Verificação de solicitação de automação
+                task_response = process_user_request(message)
+
+                if task_response is not None:
+
+                    answer = task_response
+
+                else:
+                    print("\n===== HISTÓRICO DA CONVERSA =====")
+
+                    for item in history:
+                         print(item["role"], ":", item["content"])
+
+                    print("===== FIM DO HISTÓRICO =====\n")
+                    # 3. Pergunta comum: encaminha para a IA
+                    answer = send_message(message, history)
 
         response_time = time.perf_counter() - start_time
 
         status = "respondido"
 
-    except Exception:
+    except Exception as error:
+
+        print(f"Erro ao processar mensagem: {error}")
 
         response_time = time.perf_counter() - start_time
 
         answer = (
             "Desculpe, ocorreu um problema ao processar "
-            "sua mensagem. Tente novamente."
+            "sua solicitação. Tente novamente."
         )
 
         status = "erro"
 
-    # Salva a resposta no histórico da conversa
+    # --------------------------------------------------
+    # HISTÓRICO
+    # --------------------------------------------------
+
     st.session_state.messages.append({
         "role": "assistant",
         "content": answer
     })
 
-    # Registra os indicadores no banco
+    # --------------------------------------------------
+    # REGISTRO NO BANCO
+    # --------------------------------------------------
+
     try:
 
         save_interaction(
